@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trình Lọc Dữ Liệu Excel Thông Minh</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+
+        .btn-action {
+            background: linear-gradient(to right, #2563eb, #1d4ed8);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-action:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(37, 99, 235, 0.3);
+        }
+
+        .drop-zone {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.3s;
+        }
+        .drop-zone.drag-over {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+
+        table td, table th {
+            padding: 10px 14px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-6xl mx-auto">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-extrabold text-gray-900 mb-2">
+                Kiểm Tra & Lọc Trùng <span class="text-blue-600">Excel</span>
+            </h1>
+            <p class="text-gray-500">Tự động nhận diện dữ liệu tương đồng (95%) và làm sạch tệp tin</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            <!-- Vùng Dữ Liệu Đầu Vào -->
+            <div class="lg:col-span-5 flex flex-col">
+                <div class="glass-card rounded-2xl shadow-xl p-6 border border-white flex-1 flex flex-col">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2 text-gray-700 font-semibold">
+                            <i data-lucide="file-up" class="w-5 h-5 text-blue-500"></i>
+                            Dữ liệu đầu vào
+                        </div>
+                        <span id="fileInfo" class="text-xs text-gray-400 font-normal">Chưa có tệp</span>
+                    </div>
+
+                    <div id="dropZone" class="drop-zone rounded-xl flex-1 flex flex-col items-center justify-center p-8 text-center cursor-pointer mb-4">
+                        <input type="file" id="fileInput" class="hidden" accept=".xlsx, .xls, .csv">
+                        <div class="bg-blue-50 p-4 rounded-full mb-3">
+                            <i data-lucide="upload-cloud" class="w-8 h-8 text-blue-500"></i>
+                        </div>
+                        <p class="text-sm font-medium text-gray-700">Nhấn để chọn hoặc kéo thả file Excel</p>
+                        <p class="text-xs text-gray-400 mt-1">Hỗ trợ .xlsx, .xls, .csv</p>
+                    </div>
+
+                    <div class="bg-yellow-50 border border-yellow-100 rounded-lg p-3">
+                        <p class="text-xs text-yellow-700 leading-relaxed">
+                            <i data-lucide="info" class="w-3 h-3 inline mr-1"></i>
+                            Hệ thống sẽ kiểm tra cột <strong>A (Cột đầu tiên)</strong> để tìm các từ trùng lặp hoặc giống nhau trên 95%.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Nút Điều Khiển -->
+            <div class="lg:col-span-2 flex flex-col justify-center items-center py-4">
+                <button 
+                    id="processBtn"
+                    disabled
+                    onclick="handleProcess()"
+                    class="btn-action text-white font-bold py-4 px-8 rounded-2xl shadow-lg flex flex-col items-center gap-2 disabled:opacity-30 disabled:cursor-not-allowed group"
+                >
+                    <i data-lucide="zap" class="w-6 h-6 group-hover:scale-110 transition-transform"></i>
+                    <span class="whitespace-nowrap">Lọc từ trùng</span>
+                </button>
+            </div>
+
+            <!-- Vùng Hiển Thị Kết Quả -->
+            <div class="lg:col-span-5 flex flex-col">
+                <div class="glass-card rounded-2xl shadow-xl p-6 border border-white flex-1 flex flex-col">
+                    <div class="flex justify-between items-center mb-4">
+                        <div class="flex items-center gap-2 text-gray-700 font-semibold">
+                            <i data-lucide="check-circle" class="w-5 h-5 text-green-500"></i>
+                            Hiển thị kết quả
+                        </div>
+                        <div class="flex gap-2">
+                            <button onclick="clearAll()" class="p-2 hover:bg-red-50 text-red-500 rounded-lg transition" title="Xóa tất cả">
+                                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                            </button>
+                            <button 
+                                id="exportBtn"
+                                disabled
+                                onclick="exportFile()"
+                                class="flex items-center gap-1 text-xs bg-green-600 hover:bg-green-700 text-white font-bold py-1.5 px-4 rounded-lg shadow-md disabled:opacity-30 transition"
+                            >
+                                <i data-lucide="download" class="w-4 h-4"></i>
+                                Xuất Excel
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex-1 bg-gray-50 rounded-xl overflow-hidden border border-gray-100 relative min-h-[300px]">
+                        <div id="tableContainer" class="absolute inset-0 overflow-auto custom-scrollbar hidden">
+                            <table class="w-full text-sm text-left">
+                                <thead class="bg-gray-100 sticky top-0 text-gray-600 uppercase text-[10px] font-bold">
+                                    <tr>
+                                        <th class="w-16">STT</th>
+                                        <th>Nội dung (Cột A)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="resultBody" class="text-gray-700"></tbody>
+                            </table>
+                        </div>
+                        
+                        <div id="emptyState" class="h-full flex flex-col items-center justify-center text-gray-400 p-6 text-center">
+                            <i data-lucide="layout-list" class="w-10 h-10 mb-2 opacity-20"></i>
+                            <p class="text-sm italic">Chưa có dữ liệu đã xử lý</p>
+                        </div>
+                    </div>
+
+                    <div id="statusLabel" class="mt-4 text-xs font-semibold text-blue-600 hidden">
+                        Đã loại bỏ 0 dòng trùng lặp.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        const fileInput = document.getElementById('fileInput');
+        const dropZone = document.getElementById('dropZone');
+        const processBtn = document.getElementById('processBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const fileInfo = document.getElementById('fileInfo');
+        
+        let rawData = []; // Dữ liệu thô từ file
+        let finalData = []; // Dữ liệu sau khi xử lý
+
+        // Xử lý sự kiện chọn file
+        dropZone.addEventListener('click', () => fileInput.click());
+        
+        fileInput.addEventListener('change', (e) => {
+            if(e.target.files.length > 0) handleFile(e.target.files[0]);
+        });
+
+        // Xử lý kéo thả
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-over');
+        });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-over');
+            if(e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+        });
+
+        function handleFile(file) {
+            fileInfo.textContent = file.name;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                
+                // Đọc toàn bộ hàng (header là mảng)
+                rawData = XLSX.utils.sheet_to_json(firstSheet, {header: 1});
+                
+                if(rawData.length > 0) {
+                    processBtn.disabled = false;
+                    showToast("Đã tải tệp tin!", "success");
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // Thuật toán đo độ tương đồng (Levenshtein Distance)
+        function getSimilarity(s1, s2) {
+            if (!s1 || !s2) return 0;
+            s1 = s1.toLowerCase().trim();
+            s2 = s2.toLowerCase().trim();
+            if (s1 === s2) return 1.0;
+            
+            const len1 = s1.length;
+            const len2 = s2.length;
+            const matrix = Array.from({ length: len1 + 1 }, () => Array(len2 + 1).fill(0));
+
+            for (let i = 0; i <= len1; i++) matrix[i][0] = i;
+            for (let j = 0; j <= len2; j++) matrix[0][j] = j;
+
+            for (let i = 1; i <= len1; i++) {
+                for (let j = 1; j <= len2; j++) {
+                    const cost = s1[i - 1] === s2[j - 1] ? 0 : 1;
+                    matrix[i][j] = Math.min(
+                        matrix[i - 1][j] + 1,
+                        matrix[i][j - 1] + 1,
+                        matrix[i - 1][j - 1] + cost
+                    );
+                }
+            }
+            
+            const distance = matrix[len1][len2];
+            const maxLen = Math.max(len1, len2);
+            return (maxLen - distance) / maxLen;
+        }
+
+        function handleProcess() {
+            if (rawData.length === 0) return;
+            
+            showToast("Đang xử lý thuật toán tương đồng...", "info");
+            
+            // Logic: Duyệt từ trên xuống, so sánh từng dòng mới với danh sách đã giữ lại
+            const resultRows = [];
+            let removedCount = 0;
+
+            for (let i = 0; i < rawData.length; i++) {
+                const currentVal = String(rawData[i][0] || "").trim();
+                if (!currentVal) continue; // Bỏ qua dòng trống ở cột A
+
+                let isDuplicate = false;
+                for (let j = 0; j < resultRows.length; j++) {
+                    const savedVal = String(resultRows[j][0] || "");
+                    const similarity = getSimilarity(currentVal, savedVal);
+                    
+                    if (similarity >= 0.95) {
+                        isDuplicate = true;
+                        removedCount++;
+                        break;
+                    }
+                }
+
+                if (!isDuplicate) {
+                    resultRows.push(rawData[i]);
+                }
+            }
+
+            finalData = resultRows;
+            renderResult(finalData, removedCount);
+        }
+
+        function renderResult(data, removedCount) {
+            const tbody = document.getElementById('resultBody');
+            const tableContainer = document.getElementById('tableContainer');
+            const emptyState = document.getElementById('emptyState');
+            const statusLabel = document.getElementById('statusLabel');
+            
+            tbody.innerHTML = '';
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="text-gray-400 text-xs">${index + 1}</td>
+                    <td class="font-medium">${row[0] || ""}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            tableContainer.classList.remove('hidden');
+            emptyState.classList.add('hidden');
+            exportBtn.disabled = false;
+            
+            statusLabel.textContent = `Đã lọc xong: Giữ lại ${data.length} dòng. Loại bỏ ${removedCount} dòng trùng lặp (>95%).`;
+            statusLabel.classList.remove('hidden');
+            
+            showToast("Lọc dữ liệu hoàn tất!", "success");
+        }
+
+        function exportFile() {
+            if (finalData.length === 0) return;
+
+            const worksheet = XLSX.utils.aoa_to_sheet(finalData);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "KetQuaDaLoc");
+            
+            XLSX.writeFile(workbook, "du-lieu-da-lam-sach.xlsx");
+            showToast("Đã tải file xuống!", "success");
+        }
+
+        function clearAll() {
+            rawData = [];
+            finalData = [];
+            fileInput.value = "";
+            fileInfo.textContent = "Chưa có tệp";
+            processBtn.disabled = true;
+            exportBtn.disabled = true;
+            document.getElementById('tableContainer').classList.add('hidden');
+            document.getElementById('emptyState').classList.remove('hidden');
+            document.getElementById('statusLabel').classList.add('hidden');
+            showToast("Đã làm mới ứng dụng", "info");
+        }
+
+        function showToast(msg, type) {
+            const toast = document.createElement('div');
+            const colors = { success: 'bg-green-600', error: 'bg-red-600', info: 'bg-blue-600' };
+            toast.className = `fixed bottom-8 left-1/2 -translate-x-1/2 ${colors[type]} text-white px-6 py-3 rounded-2xl shadow-2xl z-50 transform transition-all duration-300 translate-y-10 opacity-0 flex items-center gap-2`;
+            toast.innerHTML = `<span>${msg}</span>`;
+            document.body.appendChild(toast);
+            setTimeout(() => { toast.classList.remove('translate-y-10', 'opacity-0'); }, 10);
+            setTimeout(() => {
+                toast.classList.add('translate-y-10', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
